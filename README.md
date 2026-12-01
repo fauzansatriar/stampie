@@ -22,10 +22,10 @@
 
 1. **Buka Kamera atau Pilih Foto dari Galeri**  
    Saat pertama kali dibuka, `stampie!` menampilkan *viewfinder* kamera dengan bingkai panduan perangko. Arahkan kamera ke objek (atau orang) lalu tekan tombol **shutter merah** (dengan sensasi getar haptik), atau tekan tombol **galeri** di kiri bawah untuk mengunggah foto yang sudah ada.
-2. **Proses Ilustrasi Spidol oleh Gemini**  
-   Foto dikirim ke backend `/api/stamp`. Model **`gemini-4-hydrogen`** (tersedia dengan API key Gemini gratis) menganalisis subjek utama, warna asli objek, serta memberi label singkat bahasa Indonesia, lalu menggambar ulang subjek tersebut menjadi ilustrasi spidol tangan bergaya anak 5 tahun berlatar transparan.
-3. **Crop Presisi & Bingkai Perangko (`alpha = 0`)**  
-   Canvas client-side melakukan rasterisasi beresolusi tinggi dengan latar transparan sejati (`alpha = 0`), memotong batas objek secara presisi, dan menyusunnya ke dalam bingkai perangko bergerigi lengkap dengan cap pos `POS KILAT stampie! '96`.
+2. **Proses Ilustrasi Spidol oleh Gemini Image**  
+   Foto dikirim ke backend `/api/stamp`. `gemini-4-hydrogen` mengenali objek utama, warna asli, serta label singkat bahasa Indonesia, lalu **`gemini-3.1-flash-lite-image`** menggambar ulang objek tersebut menjadi ilustrasi spidol tangan bergaya anak 5 tahun di atas latar putih murni `#FFFFFF`.
+3. **Penghapusan Latar Otomatis (`alpha = 0`)**  
+   Canvas client-side menjalankan *BFS flood-fill* dari seluruh tepi untuk menghapus latar putih menjadi transparan sejati (`alpha = 0`), memotong batas objek secara presisi, dan menyusunnya ke dalam bingkai perangko bergerigi lengkap dengan cap pos `POS KILAT stampie! '96`.
 4. **Gosok Kertas Kraft untuk Membuka (`Rub-to-Reveal`)**  
    Usap/gosok pembungkus kertas cokelat dengan jari atau kursor (disertai serpihan kertas beterbangan dan getar haptik tekstur kertas) atau tekan **Lewati** untuk langsung membuka perangkomu.
 5. **Kustomisasi Warna & Tulisan Tangan**  
@@ -39,20 +39,20 @@
 
 | Lapisan | Teknologi & Peran |
 | :--- | :--- |
-| **AI & Multimodal** | **Google Gemini API** via [`@google/genai`](https://www.npmjs.com/package/@google/genai) (`gemini-4-hydrogen` — gratis, deteksi objek, warna asli, & ilustrasi spidol vektor) |
+| **AI & Multimodal** | **Google Gemini API** via [`@google/genai`](https://www.npmjs.com/package/@google/genai) (`gemini-4-hydrogen` untuk deteksi objek & warna asli, `gemini-3.1-flash-lite-image` untuk generasi ilustrasi spidol) |
 | **Frontend** | **React 19**, **Vite 6**, Custom Hand-Drawn Marker CSS |
 | **Backend Proxy** | **Node.js 22**, **Express 5**, **tsx** (`/api/stamp` server-side Gemini proxy) |
-| **Grafis & Efek** | **HTML5 Canvas 2D** (rasterisasi & crop transparansi `alpha = 0`, generator bingkai perangko bergerigi 720×880, kanvas gosok kertas kraft) |
+| **Grafis & Efek** | **HTML5 Canvas 2D** (BFS flood-fill transparansi `alpha = 0`, generator bingkai perangko bergerigi 720×880, kanvas gosok kertas kraft) |
 | **Sensor & Penyimpanan** | **MediaDevices `getUserMedia`**, **Web Vibration API** (haptic feedback), **`localStorage`** |
 
 ---
 
 ## Powered by Gemini
 
-Aplikasi ini ditenagai oleh **Google Gemini** (`gemini-4-hydrogen`) melalui endpoint server-side `/api/stamp` sehingga `GEMINI_API_KEY` (termasuk tier gratis) tetap aman di sisi server:
+Aplikasi ini ditenagai oleh **Google Gemini** melalui endpoint server-side `/api/stamp` sehingga `GEMINI_API_KEY` tetap aman di sisi server:
 
-- **Deteksi Subjek & Warna Asli** — Menganalisis subjek utama di dalam foto, mendeskripsikan warna asli objek, dan memberi judul otomatis berbahasa Indonesia.
-- **Ilustrasi Spidol Anak 5 Tahun** — Menggambar ulang subjek foto menjadi ilustrasi spidol felt-tip bergaya gambar tangan yang ekspresif dengan garis tinta `#181512` dan warna asli yang akurat.
+- **`gemini-4-hydrogen`** — Menganalisis subjek utama di dalam foto, mendeskripsikan warna asli objek secara presisi, dan memberi judul otomatis berbahasa Indonesia.
+- **`gemini-3.1-flash-lite-image`** — Menggambar ulang subjek foto menjadi ilustrasi spidol felt-tip bergaya gambar tangan anak 5 tahun yang ekspresif dengan garis tinta `#181512` dan warna asli yang akurat.
 
 ---
 
@@ -63,7 +63,7 @@ Aplikasi ini ditenagai oleh **Google Gemini** (`gemini-4-hydrogen`) melalui endp
    npm install
    ```
 2. **Siapkan environment variable**  
-   Salin `.env.example` menjadi `.env` (atau atur di **Settings > Secrets** pada Google AI Studio) dan isi `GEMINI_API_KEY` dengan API key Gemini gratis:
+   Salin `.env.example` menjadi `.env` (atau pilih/atur API key Anda di **Settings > Secrets** pada Google AI Studio) dan isi `GEMINI_API_KEY` dengan API key Gemini Anda yang mendukung `gemini-3.1-flash-lite-image`:
    ```env
    GEMINI_API_KEY=your_gemini_api_key_here
    ```
