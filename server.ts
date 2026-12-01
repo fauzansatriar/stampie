@@ -19,7 +19,7 @@ const app = express();
 app.use(express.json({ limit: '15mb' }));
 
 const MARKER_EDIT_PROMPT =
-  'Transform ONLY the main foreground subject into a charming 2D hand-drawn felt-tip marker doodle illustration, thick bold black marker outlines, flat vibrant solid marker colors matching the original subject colors, simplified playful cartoon style, completely erase all background scenery and room leaving ONLY pure solid flat white #FFFFFF background around the subject, no shadows, no frame';
+  'Transform ONLY the main foreground subject into a charming colorful 2D vintage illustrated postage-stamp art style with bold, clean, slightly hand-inked black outlines and rich flat solid gouache color fills. Strictly preserve and match the exact original colors of the photographed person, skin tone, hair, clothing, or object in vibrant flat color blocks (full color, never monochrome). Clean indie storybook shapes with subtle matte ink texture, no gradients, no 3D shading, no photorealism. Completely erase all background scenery leaving ONLY the centered subject on a pure solid flat #FFFFFF white background, no border, no frame, no text';
 
 function getHfToken(): string {
   return (
@@ -280,7 +280,7 @@ app.post('/api/stamp', async (req, res) => {
               parts: [
                 { inlineData: { mimeType, data: base64Data } },
                 {
-                  text: `Create a brand-new 2D illustration of ONLY ${subjectSummary} drawn with thick black felt-tip marker outlines and flat solid marker colors (${colorNotes}) on pure solid #FFFFFF white background.`,
+                  text: `Create a brand-new colorful 2D vintage illustrated postage-stamp sticker art of ONLY ${subjectSummary} with bold, clean hand-inked #181512 black outlines and flat solid gouache color fills. Strictly use the exact original colors (${colorNotes}) of the photographed subject (full color, no gradients, no 3D shading, no photorealism) isolated on pure solid flat #FFFFFF white background with no frame or text.`,
                 },
               ],
             },

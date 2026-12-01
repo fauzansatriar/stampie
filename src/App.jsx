@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 
 const SWATCHES = [
-  { id: 'paper', name: 'Krem Hangat', inner: '#F4EFE6', border: '#E5A93B' },
-  { id: 'sky', name: 'Biru Langit', inner: '#A3CBE2', border: '#E07A5F' },
-  { id: 'mustard', name: 'Kuning Mustard', inner: '#E9C46A', border: '#74A57F' },
-  { id: 'pink', name: 'Pink Pastel', inner: '#F2B5C4', border: '#E59866' },
-  { id: 'sage', name: 'Hijau Sage', inner: '#BAC8B1', border: '#D48C70' },
-  { id: 'coral', name: 'Koral Cerah', inner: '#F4A261', border: '#E04842' },
+  { id: 'paper', name: 'Krem Amber', inner: '#FBF5EA', border: '#DE924B', ink: '#181512' },
+  { id: 'sky', name: 'Biru Pesisir', inner: '#DCE9F0', border: '#8AB7D4', ink: '#181512' },
+  { id: 'coral', name: 'Koral Merah', inner: '#D8E5EE', border: '#EB535B', ink: '#181512' },
+  { id: 'mustard', name: 'Kuning Emas', inner: '#E2EDF2', border: '#DFBD31', ink: '#181512' },
+  { id: 'pink', name: 'Pink Laguna', inner: '#F7EFE3', border: '#EBB9C4', ink: '#181512' },
+  { id: 'sage', name: 'Hijau Sage', inner: '#EDF2E6', border: '#B9CAA9', ink: '#181512' },
 ];
 
 const COLLAGE_TRANSFORMS = [
@@ -219,7 +219,7 @@ function removeWhiteBackgroundFloodFill(imageSrc) {
   });
 }
 
-// Render final 720x880 true-transparent scalloped stamp PNG
+// Render final 720x880 true-transparent vintage illustrated scalloped stamp PNG
 function renderScallopedStamp({ cutoutDataUrl, swatch, caption }) {
   return new Promise((resolve) => {
     const W = 720;
@@ -269,75 +269,106 @@ function renderScallopedStamp({ cutoutDataUrl, swatch, caption }) {
       ctx.closePath();
     };
 
-    // Outer stamp border fill
+    const inkColor = swatch.ink || '#181512';
+
+    // Outer stamp border fill & organic ink outline
     buildStampPath();
     ctx.fillStyle = swatch.border;
     ctx.fill();
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = '#181512';
+    ctx.lineWidth = 6.5;
+    ctx.strokeStyle = inkColor;
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // Inner stamp window
-    const inPad = 76;
-    const inX = inPad;
-    const inY = inPad;
-    const inW = W - inPad * 2;
-    const inH = H - inPad * 2;
-
-    ctx.fillStyle = swatch.inner;
-    ctx.fillRect(inX, inY, inW, inH);
-
-    // Dotted inner perforation line
+    // Inner dashed perforation stitch inside the colored outer frame (vintage travel stamp style)
     ctx.save();
-    ctx.strokeStyle = '#181512';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([7, 11]);
+    ctx.strokeStyle = inkColor;
+    ctx.lineWidth = 3.2;
+    ctx.setLineDash([7, 10]);
     ctx.lineCap = 'round';
-    ctx.strokeRect(inX + 12, inY + 12, inW - 24, inH - 24);
+    ctx.strokeRect(x0 + 24, y0 + 24, W - (x0 + 24) * 2, H - (y0 + 24) * 2);
     ctx.restore();
 
-    // Subtle vintage postmark top-right
+    // Header band inside colored border: brand mark + 96¢ vintage denomination
     ctx.save();
-    ctx.strokeStyle = 'rgba(24, 21, 18, 0.35)';
-    ctx.fillStyle = 'rgba(24, 21, 18, 0.42)';
-    ctx.lineWidth = 3;
+    ctx.fillStyle = inkColor;
+    ctx.font = '700 28px "Caveat", cursive';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('stampie!', x0 + 44, y0 + 56);
+
+    ctx.font = '700 32px "Patrick Hand", cursive';
+    ctx.textAlign = 'right';
+    ctx.fillText('96¢', x1 - 44, y0 + 56);
+    ctx.restore();
+
+    // Framed inner illustration box with crisp hand-inked black outline
+    const boxX = 88;
+    const boxY = 114;
+    const boxW = W - boxX * 2;
+    const boxH = H - 252;
+
+    ctx.fillStyle = swatch.inner;
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = inkColor;
+    ctx.lineJoin = 'round';
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    // Subtle vintage postmark overlapping top-right of picture box
+    ctx.save();
+    ctx.strokeStyle = 'rgba(24, 21, 18, 0.28)';
+    ctx.fillStyle = 'rgba(24, 21, 18, 0.34)';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(W - 155, 155, 44, 0, Math.PI * 2);
+    ctx.arc(boxX + boxW - 58, boxY + 56, 38, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.font = '700 13px "Google Sans", sans-serif';
+    ctx.font = '700 11px "Google Sans", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('POS KILAT', W - 155, 151);
-    ctx.fillText("stampie! '96", W - 155, 168);
-    // Wavy cancellation lines
+    ctx.fillText('POS KILAT', boxX + boxW - 58, boxY + 52);
+    ctx.fillText("stampie! '96", boxX + boxW - 58, boxY + 67);
     for (let i = 0; i < 3; i++) {
-      const wy = 143 + i * 12;
+      const wy = boxY + 45 + i * 11;
       ctx.beginPath();
-      ctx.moveTo(W - 245, wy);
-      ctx.quadraticCurveTo(W - 228, wy - 7, W - 212, wy);
-      ctx.quadraticCurveTo(W - 198, wy + 7, W - 184, wy);
+      ctx.moveTo(boxX + boxW - 138, wy);
+      ctx.quadraticCurveTo(boxX + boxW - 122, wy - 6, boxX + boxW - 108, wy);
+      ctx.quadraticCurveTo(boxX + boxW - 95, wy + 6, boxX + boxW - 82, wy);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Small stampie! corner mark top-left
-    ctx.save();
-    ctx.font = '700 26px "Caveat", cursive';
-    ctx.fillStyle = 'rgba(24, 21, 18, 0.72)';
-    ctx.fillText('stampie!', inX + 28, inY + 46);
-    ctx.restore();
+    // Deterministic warm matte paper & print-ink grain clipped inside stamp silhouette
+    const applyPaperGrain = () => {
+      ctx.save();
+      buildStampPath();
+      ctx.clip();
+      let seed = 1337;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+      for (let i = 0; i < 1400; i++) {
+        const gx = x0 + rand() * (x1 - x0);
+        const gy = y0 + rand() * (y1 - y0);
+        const sz = 1 + rand() * 1.8;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 250, 238, 0.22)' : 'rgba(24, 21, 18, 0.045)';
+        ctx.fillRect(gx, gy, sz, sz);
+      }
+      ctx.restore();
+    };
 
     const finishRender = () => {
-      // Bottom handwriting caption
+      // Bottom handwriting caption on colored stamp footer band
       if (caption && caption.trim()) {
         ctx.save();
-        ctx.font = '46px "Patrick Hand", cursive';
-        ctx.fillStyle = '#181512';
+        ctx.font = '700 50px "Patrick Hand", cursive';
+        ctx.fillStyle = inkColor;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(caption.trim().slice(0, 26), W / 2, H - 122);
+        ctx.fillText(caption.trim().toUpperCase().slice(0, 24), W / 2, H - 92);
         ctx.restore();
       }
+      applyPaperGrain();
       resolve(canvas.toDataURL('image/png'));
     };
 
@@ -348,15 +379,20 @@ function renderScallopedStamp({ cutoutDataUrl, swatch, caption }) {
 
     const artImg = new Image();
     artImg.onload = () => {
-      const maxArtW = inW - 96;
-      const maxArtH = inH - 190;
+      const maxArtW = boxW - 44;
+      const maxArtH = boxH - 44;
       const scale = Math.min(maxArtW / artImg.width, maxArtH / artImg.height);
       const aw = artImg.width * scale;
       const ah = artImg.height * scale;
-      const ax = (W - aw) / 2;
-      const ay = inY + 62 + (maxArtH - ah) / 2;
+      const ax = boxX + (boxW - aw) / 2;
+      const ay = boxY + (boxH - ah) / 2;
 
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(boxX + 3, boxY + 3, boxW - 6, boxH - 6);
+      ctx.clip();
       ctx.drawImage(artImg, ax, ay, aw, ah);
+      ctx.restore();
       finishRender();
     };
     artImg.onerror = finishRender;
