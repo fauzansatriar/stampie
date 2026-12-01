@@ -1,0 +1,7 @@
+{
+  "name": "stampie!",
+  "description": "Aplikasi kamera perangko ilustrasi spidol gaya gambar tangan anak 5 tahun dengan warna asli objek, hasil PNG transparan, efek gosok kertas robek, inspeksi 3D, dan arsip kolase.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

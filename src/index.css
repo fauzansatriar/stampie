@@ -1,0 +1,672 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root {
+  --bg-cream: #F7F3EA;
+  --ink: #181512;
+  --ink-soft: #5C544B;
+  --yellow: #E5A93B;
+  --red: #E04842;
+  --sky: #A3CBE2;
+  --sage: #BAC8B1;
+  --pink: #F2B5C4;
+  --coral: #F07167;
+  --paper: #F4EFE6;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--bg-cream);
+  color: var(--ink);
+  font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+}
+
+.sr-only-input {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Hand-drawn Imperfect Borders & Ink Shadows */
+.wobble-pill {
+  border: 2.2px solid var(--ink);
+  border-radius: 24px 19px 22px 18px / 19px 23px 18px 22px;
+  box-shadow: 2px 3px 0 var(--ink);
+  background: #FFFDF8;
+  color: var(--ink);
+  font-family: 'Google Sans', sans-serif;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.wobble-pill:active {
+  transform: translate(2px, 3px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.wobble-circle {
+  border: 2.2px solid var(--ink);
+  border-radius: 52% 48% 51% 49% / 49% 52% 48% 51%;
+  box-shadow: 2px 3px 0 var(--ink);
+  background: #FFFDF8;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wobble-circle:active {
+  transform: translate(2px, 3px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+/* App Shell */
+.app-shell {
+  width: 100%;
+  height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-cream);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Splash Screen - Logo Only Marker Draw */
+.splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: var(--bg-cream);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+}
+
+.splash-overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.splash-logo-svg {
+  width: 220px;
+  height: auto;
+  overflow: visible;
+}
+
+.draw-stroke {
+  stroke-dasharray: 420;
+  stroke-dashoffset: 420;
+  animation: markerDraw 0.95s cubic-bezier(0.32, 0.04, 0.25, 1) forwards;
+}
+
+.draw-underline {
+  stroke-dasharray: 260;
+  stroke-dashoffset: 260;
+  animation: markerDraw 0.45s cubic-bezier(0.32, 0.04, 0.25, 1) 0.55s forwards;
+}
+
+@keyframes markerDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Top Header */
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(14px, env(safe-area-inset-top)) 18px 10px;
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.brand-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.brand-logo-svg {
+  height: 36px;
+  width: auto;
+  display: block;
+}
+
+.archive-btn {
+  padding: 7px 13px;
+  font-size: 14px;
+}
+
+.archive-count-badge {
+  background: var(--yellow);
+  border: 1.8px solid var(--ink);
+  border-radius: 50%;
+  min-width: 23px;
+  height: 23px;
+  padding: 0 5px;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Camera View */
+.camera-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 16px max(20px, env(safe-area-inset-bottom));
+  gap: 14px;
+  min-height: 0;
+}
+
+.viewfinder-card {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  border: 2.5px solid var(--ink);
+  border-radius: 26px 22px 25px 21px / 22px 26px 21px 25px;
+  box-shadow: 3px 4px 0 var(--ink);
+  background: #1C1917;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.camera-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.camera-video.mirrored {
+  transform: scaleX(-1);
+}
+
+.stamp-guide-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.stamp-guide-svg {
+  width: min(72%, 260px);
+  height: auto;
+  opacity: 0.9;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+.fallback-camera-trigger {
+  position: absolute;
+  z-index: 10;
+  padding: 13px 22px;
+  font-size: 15px;
+  background: var(--yellow);
+}
+
+.camera-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 18px 2px;
+  flex-shrink: 0;
+}
+
+.side-cam-btn {
+  width: 50px;
+  height: 50px;
+}
+
+.shutter-outer {
+  width: 74px;
+  height: 74px;
+  border-radius: 51% 49% 52% 48% / 48% 51% 49% 52%;
+  border: 2.6px solid var(--ink);
+  box-shadow: 2px 3px 0 var(--ink);
+  background: #FFFDF8;
+  padding: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.shutter-outer:active {
+  transform: translate(2px, 3px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.shutter-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 49% 51% 48% 52% / 52% 48% 51% 49%;
+  border: 2.2px solid var(--ink);
+  background: var(--red);
+  display: block;
+}
+
+/* Processing View - Photo-Free Hand-Drawn Marker Sketch Animation */
+.processing-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  gap: 20px;
+}
+
+.sketch-loader-box {
+  width: 220px;
+  height: 260px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sketch-stamp-path {
+  stroke-dasharray: 980;
+  stroke-dashoffset: 980;
+  animation: sketchLoop 2.2s ease-in-out infinite;
+}
+
+.marker-pen-group {
+  animation: penWiggle 1.1s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+
+@keyframes sketchLoop {
+  0% {
+    stroke-dashoffset: 980;
+  }
+  55% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -980;
+  }
+}
+
+@keyframes penWiggle {
+  0% {
+    transform: translate(-18px, -14px) rotate(-14deg);
+  }
+  50% {
+    transform: translate(16px, 8px) rotate(-6deg);
+  }
+  100% {
+    transform: translate(-6px, 18px) rotate(-18deg);
+  }
+}
+
+.ink-dots-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.ink-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  animation: dotBounce 0.9s ease-in-out infinite;
+}
+
+.ink-dot:nth-child(1) {
+  background: var(--red);
+  animation-delay: 0s;
+}
+.ink-dot:nth-child(2) {
+  background: var(--yellow);
+  animation-delay: 0.18s;
+}
+.ink-dot:nth-child(3) {
+  background: var(--sky);
+  animation-delay: 0.36s;
+}
+
+@keyframes dotBounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-7px) scale(1.12);
+  }
+}
+
+/* Result & Stamp Editor View */
+.result-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 18px max(18px, env(safe-area-inset-bottom));
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.stamp-stage-wrapper {
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-height: 260px;
+  max-height: 390px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 900px;
+}
+
+.stamp-3d-card {
+  position: relative;
+  width: min(68vw, 256px);
+  aspect-ratio: 720 / 880;
+  transform-style: preserve-3d;
+  transition: transform 0.14s ease-out;
+  touch-action: none;
+  cursor: grab;
+}
+
+.stamp-3d-card:active {
+  cursor: grabbing;
+}
+
+.stamp-output-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 12px 18px rgba(24, 21, 18, 0.24));
+  pointer-events: none;
+}
+
+.stamp-sheen {
+  position: absolute;
+  inset: 6%;
+  pointer-events: none;
+  border-radius: 12px;
+  background: radial-gradient(
+    circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.36),
+    transparent 62%
+  );
+  opacity: var(--sheen-op, 0);
+  transition: opacity 0.2s ease;
+}
+
+/* Rub-to-Reveal Scratch Paper Overlay */
+.scratch-overlay {
+  position: absolute;
+  inset: -4px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+}
+
+.scratch-canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+  filter: drop-shadow(0 8px 14px rgba(24, 21, 18, 0.22));
+}
+
+.skip-scratch-btn {
+  position: absolute;
+  bottom: -28px;
+  background: #FFFDF8;
+  border: 1.8px solid var(--ink);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  box-shadow: 1.5px 2px 0 var(--ink);
+  cursor: pointer;
+}
+
+.paper-scrap {
+  position: absolute;
+  width: 12px;
+  height: 10px;
+  background: #D8B98A;
+  border: 1.5px solid var(--ink);
+  pointer-events: none;
+  z-index: 25;
+  animation: scrapFall 0.65s ease-out forwards;
+}
+
+@keyframes scrapFall {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx, 24px), var(--dy, 54px)) rotate(140deg) scale(0.5);
+  }
+}
+
+/* Controls Panel under Stamp */
+.editor-controls {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.swatch-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.swatch-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 53% 47% 50% 50% / 48% 52% 48% 52%;
+  border: 2.2px solid var(--ink);
+  box-shadow: 1.5px 2.5px 0 var(--ink);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.swatch-dot.active {
+  transform: scale(1.18) translateY(-2px);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.caption-input-wrap {
+  width: 100%;
+  position: relative;
+}
+
+.caption-input {
+  width: 100%;
+  padding: 10px 14px;
+  border: 2.2px solid var(--ink);
+  border-radius: 18px 22px 19px 21px / 20px 18px 22px 19px;
+  box-shadow: 2px 3px 0 var(--ink);
+  background: #FFFDF8;
+  font-family: 'Patrick Hand', cursive;
+  font-size: 20px;
+  color: var(--ink);
+  text-align: center;
+  outline: none;
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btn-primary-yellow {
+  background: var(--yellow);
+  padding: 11px 14px;
+  font-size: 14px;
+  grid-column: span 2;
+}
+
+.btn-secondary {
+  background: #FFFDF8;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.btn-sky {
+  background: var(--sky);
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+/* Archive Stamp Sheet Collage View (Frame-Free) */
+.archive-screen {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 16px max(28px, env(safe-area-inset-bottom));
+}
+
+.stamp-collage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px 14px;
+  align-items: center;
+  justify-items: center;
+  padding: 8px 4px 24px;
+}
+
+@media (min-width: 640px) {
+  .stamp-collage-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.collage-stamp-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  width: 100%;
+  max-width: 175px;
+  transition: transform 0.18s ease;
+}
+
+.collage-stamp-btn:active {
+  transform: scale(0.95) !important;
+}
+
+.collage-stamp-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 6px 10px rgba(24, 21, 18, 0.2));
+}
+
+.empty-archive-state {
+  height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+/* 3D Stamp Inspection Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(247, 243, 234, 0.92);
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  gap: 20px;
+}
+
+.modal-close-btn {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: 18px;
+  width: 42px;
+  height: 42px;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 12px;
+  width: min(300px, 86vw);
+}
+
+.modal-actions button {
+  flex: 1;
+  padding: 11px 14px;
+  font-size: 14px;
+}
+
+/* Error Card */
+.error-card {
+  background: #FFFDF8;
+  border: 2.4px solid var(--ink);
+  border-radius: 22px 18px 24px 19px;
+  box-shadow: 3px 4px 0 var(--ink);
+  padding: 22px;
+  text-align: center;
+  max-width: 310px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+}
