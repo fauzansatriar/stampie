@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { GoogleGenAI } from '@google/genai';
 
 const SWATCHES = [
   { id: 'paper', name: 'Krem Hangat', inner: '#F4EFE6', border: '#E5A93B' },
@@ -594,67 +593,31 @@ export default function App() {
     setScratched(false);
     scratchCountRef.current = 0;
 
-    const apiKey =
-      (typeof process !== 'undefined' && process.env && (process.env.GEMINI_API_KEY || process.env.API_KEY)) ||
-      (import.meta.env && import.meta.env.VITE_GEMINI_API_KEY) ||
-      '';
-
     const base64Data = photoDataUrl.split(',')[1];
     let detectedTitle = "Koleksi '96";
-    let colorNotes = 'authentic original colors from the photo';
     let isolatedCutout = '';
 
     try {
-      if (apiKey) {
-        const ai = new GoogleGenAI({ apiKey });
+      const resp = await fetch('/api/stamp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          base64Data,
+          mimeType: 'image/jpeg',
+        }),
+      });
 
-        // Step A: Identify object & exact original colors
-        try {
-          const metaResp = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
-            contents: [
-              {
-                inlineData: {
-                  mimeType: 'image/jpeg',
-                  data: base64Data,
-                },
-              },
-              {
-                text: 'Identify the main foreground object in this photo. Return ONLY valid JSON with two keys: "title" (short 1-2 word Indonesian name, e.g. "Kamera", "Kopi Susu", "Sepatu") and "colors" (precise English description of the object\'s actual original colors in the photo).',
-              },
-            ],
-          });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data?.error || 'Gagal memproses gambar. Coba lagi ya!');
+      }
 
-          const rawText = (metaResp.text || '').replace(/```json|```/g, '').trim();
-          const parsed = JSON.parse(rawText);
-          if (parsed.title) detectedTitle = parsed.title;
-          if (parsed.colors) colorNotes = parsed.colors;
-        } catch {
-          // Continue with defaults if metadata step fails
-        }
+      if (data?.title) {
+        detectedTitle = data.title;
+      }
 
-        // Step B: Generate 5-year-old child marker illustration on pure #FFFFFF preserving original colors
-        const imgResp = await ai.models.generateContent({
-          model: 'gemini-2.5-flash-image',
-          contents: [
-            {
-              inlineData: {
-                mimeType: 'image/jpeg',
-                data: base64Data,
-              },
-            },
-            {
-              text: `Redraw ONLY the main foreground object from this photo as a charming 5-year-old child's hand-drawn felt-tip marker illustration on a pure solid flat #FFFFFF white background. Use thick slightly wobbly #181512 black marker outlines and flat solid marker color fills matching the exact original colors of the object (${colorNotes}). No shading, no gradients, no background scenery, no drop shadows, no text, centered isolated object with generous pure #FFFFFF white margin around it.`,
-            },
-          ],
-        });
-
-        const parts = imgResp?.candidates?.[0]?.content?.parts || [];
-        const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
-        if (imgPart) {
-          const rawGeneratedUrl = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
-          isolatedCutout = await removeWhiteBackgroundFloodFill(rawGeneratedUrl);
-        }
+      if (data?.rawGeneratedUrl) {
+        isolatedCutout = await removeWhiteBackgroundFloodFill(data.rawGeneratedUrl);
       }
 
       // Fallback to color-preserving on-device marker renderer if offline or no image part returned
