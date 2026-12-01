@@ -3,7 +3,9 @@
 
   <br /><br />
 
-  <h1>stampie!</h1>
+  <h1>
+    <img src="./docs/stampie-logo.svg" alt="stampie!" height="62" />
+  </h1>
 
   <p>
     Aplikasi kamera perangko ilustrasi spidol gaya gambar tangan anak usia 5 tahun dengan warna asli objek, hasil PNG transparan sejati (<code>alpha = 0</code>), efek gosok kertas kraft robek, inspeksi kemiringan 3D, umpan balik getar haptik, dan arsip kolase lembar perangko.

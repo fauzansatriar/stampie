@@ -1,0 +1,25 @@
+<svg viewBox="6 8 208 60" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="stampie!">
+  <g stroke="#181512" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- s -->
+    <path d="M29 27 C20 24, 13 29, 17 35 C21 40, 31 39, 29 46 C27 52, 16 52, 13 47" />
+    <!-- t -->
+    <path d="M44 15 L43 50 C43 53, 48 53, 51 50" />
+    <path d="M35 28 L53 27" />
+    <!-- a -->
+    <path d="M76 32 C68 27, 58 33, 59 43 C60 51, 70 51, 76 44 L77 31 L78 50" />
+    <!-- m -->
+    <path d="M88 50 L89 31 C93 27, 99 29, 100 35 L100 49 M100 35 C104 27, 112 28, 113 35 L114 50" />
+    <!-- p -->
+    <path d="M125 30 L124 63" />
+    <path d="M125 32 C133 27, 142 32, 141 41 C140 49, 131 50, 125 46" />
+    <!-- i -->
+    <path d="M153 31 L153 50" />
+    <circle cx="153" cy="20" r="2.2" fill="#181512" />
+    <!-- e -->
+    <path d="M165 40 L181 38 C182 30, 174 27, 168 31 C162 36, 163 48, 172 50 C177 51, 181 48, 183 45" />
+    <!-- ! -->
+    <path d="M198 15 L196 40" />
+    <circle cx="196" cy="50" r="2.5" fill="#181512" />
+  </g>
+  <path d="M12 60 Q 108 54, 206 61" stroke="#E5A93B" stroke-width="5" stroke-linecap="round" />
+</svg>
