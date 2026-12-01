@@ -1,7 +1,16 @@
 import express from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+
+try {
+  if (fs.existsSync('.env')) {
+    process.loadEnvFile('.env');
+  }
+} catch {
+  // Ignore if .env cannot be loaded
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,13 +41,20 @@ function sanitizeMarkerSvg(rawSvg: string): string | null {
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript:/gi, '');
+    .replace(/javascript:/gi, '')
+    .replace(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g, '&amp;');
 
   if (!/xmlns\s*=/i.test(svg)) {
     svg = svg.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
   }
   if (!/viewBox\s*=/i.test(svg)) {
     svg = svg.replace(/<svg/i, '<svg viewBox="0 0 512 512"');
+  }
+  if (!/\bwidth\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg/i, '<svg width="512"');
+  }
+  if (!/\bheight\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg/i, '<svg height="512"');
   }
 
   return svg;
@@ -88,6 +104,7 @@ Requirements for the JSON output:
         ],
       },
       config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -107,15 +124,23 @@ Requirements for the JSON output:
       },
     });
 
-    const rawText = (resp.text || '').replace(/```json|```/g, '').trim();
-    const parsed = JSON.parse(rawText);
+    const rawText = (resp.text || '').replace(/```json|```/gi, '').trim();
+    let detectedTitle = "Koleksi '96";
+    let rawSvg = '';
 
-    const detectedTitle =
-      typeof parsed?.title === 'string' && parsed.title.trim()
-        ? parsed.title.trim().slice(0, 24)
-        : "Koleksi '96";
+    try {
+      const parsed = JSON.parse(rawText);
+      if (typeof parsed?.title === 'string' && parsed.title.trim()) {
+        detectedTitle = parsed.title.trim().slice(0, 24);
+      }
+      if (typeof parsed?.svg === 'string') {
+        rawSvg = parsed.svg;
+      }
+    } catch {
+      rawSvg = rawText;
+    }
 
-    const cleanSvg = typeof parsed?.svg === 'string' ? sanitizeMarkerSvg(parsed.svg) : null;
+    const cleanSvg = rawSvg ? sanitizeMarkerSvg(rawSvg) : null;
     if (!cleanSvg) {
       return res.status(502).json({
         error:
@@ -134,17 +159,29 @@ Requirements for the JSON output:
   } catch (err: unknown) {
     const errObj = err as { status?: number; message?: string } | undefined;
     const status = typeof errObj?.status === 'number' && errObj.status >= 400 ? errObj.status : 500;
-    const message =
-      err instanceof Error ? err.message : 'Gagal memproses gambar dengan Gemini. Coba lagi ya!';
+    const rawMessage = err instanceof Error ? err.message : '';
+
+    let message = rawMessage || 'Gagal memproses gambar dengan Gemini. Coba lagi ya!';
+    if (status === 400 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawMessage)) {
+      message =
+        'API key Gemini tidak valid atau tidak memiliki izin. Periksa GEMINI_API_KEY di Settings > Secrets.';
+    } else if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(rawMessage)) {
+      message = 'Kuota API Gemini sedang penuh (429). Coba lagi sebentar ya!';
+    }
+
     return res.status(status).json({ error: message });
   }
 });
 
-const isProd =
-  process.env.NODE_ENV === 'production' ||
-  process.env.npm_lifecycle_event === 'start';
+const distDir = path.resolve(__dirname, 'dist');
+const hasDist = fs.existsSync(path.join(distDir, 'index.html'));
+const isDev =
+  process.env.NODE_ENV === 'development' ||
+  process.env.npm_lifecycle_event === 'dev' ||
+  process.execArgv.some((arg) => arg.includes('tsx')) ||
+  process.argv.some((arg) => arg.includes('tsx'));
 
-if (!isProd) {
+if (isDev || !hasDist) {
   const { createServer: createViteServer } = await import('vite');
   const vite = await createViteServer({
     server: { middlewareMode: true },
@@ -152,7 +189,6 @@ if (!isProd) {
   });
   app.use(vite.middlewares);
 } else {
-  const distDir = path.resolve(__dirname, 'dist');
   app.use(express.static(distDir));
   app.use((_req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));

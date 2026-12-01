@@ -270,7 +270,7 @@ function rasterizeAndCropSvg(svgDataUrl) {
       cropCanvas.getContext('2d').drawImage(canvas, minX, minY, cw, ch, 0, 0, cw, ch);
       resolve(cropCanvas.toDataURL('image/png'));
     };
-    img.onerror = reject;
+    img.onerror = () => reject(new Error('Gagal merender ilustrasi SVG dari Gemini.'));
     img.src = svgDataUrl;
   });
 }
@@ -605,9 +605,20 @@ export default function App() {
         }),
       });
 
-      const data = await resp.json().catch(() => ({}));
+      const rawBody = await resp.text();
+      let data = {};
+      try {
+        data = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        throw new Error(
+          resp.ok
+            ? 'Server API (/api/stamp) mengembalikan respons non-JSON. Pastikan server backend aktif.'
+            : `Gagal memproses gambar (HTTP ${resp.status}). Coba lagi ya!`
+        );
+      }
+
       if (!resp.ok) {
-        throw new Error(data?.error || 'Gagal memproses gambar. Coba lagi ya!');
+        throw new Error(data?.error || `Gagal memproses gambar (HTTP ${resp.status}). Coba lagi ya!`);
       }
 
       if (data?.title) {
@@ -615,7 +626,7 @@ export default function App() {
       }
 
       if (!data?.rawGeneratedUrl) {
-        throw new Error(data?.error || 'Ilustrasi Gemini gagal dibuat. Coba lagi ya!');
+        throw new Error(data?.error || 'Ilustrasi Gemini tidak tersedia. Coba lagi ya!');
       }
 
       isolatedCutout = data?.isVectorSvg
