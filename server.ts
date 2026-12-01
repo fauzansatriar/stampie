@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,6 +24,26 @@ function createAiClient() {
   });
 }
 
+function sanitizeMarkerSvg(rawSvg: string): string | null {
+  const match = rawSvg.match(/<svg[\s\S]*?<\/svg>/i);
+  if (!match) return null;
+
+  let svg = match[0]
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '');
+
+  if (!/xmlns\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  if (!/viewBox\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg/i, '<svg viewBox="0 0 512 512"');
+  }
+
+  return svg;
+}
+
 app.post('/api/stamp', async (req, res) => {
   try {
     const { base64Data, mimeType = 'image/jpeg' } = req.body || {};
@@ -35,48 +55,25 @@ app.post('/api/stamp', async (req, res) => {
     if (!ai) {
       return res.status(503).json({
         error:
-          'GEMINI_API_KEY belum terpasang. Pilih atau pasang API key Gemini berbayar di Settings > Secrets untuk menggunakan Gemini Image.',
+          'GEMINI_API_KEY belum terpasang. Pastikan API key Gemini gratis sudah aktif di Settings > Secrets.',
       });
     }
 
-    let detectedTitle = "Koleksi '96";
-    let subjectSummary = 'the main foreground subject';
-    let colorNotes = 'authentic original colors from the photo';
+    const prompt = `Look closely at the main foreground subject (person, animal, or object) in this photo.
+Draw a brand-new, charming 5-year-old child's felt-tip marker illustration of ONLY that main foreground subject (completely omit walls, desks, rooms, and background clutter) as clean SVG vector art.
 
-    // Step A: Identify object, short Indonesian title, and exact original colors using gemini-4-hydrogen
-    try {
-      const metaResp = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: base64Data,
-              },
-            },
-            {
-              text: 'Identify ONLY the main foreground subject (person or object) in this photo. Return ONLY valid JSON with three keys: "title" (short 1-2 word Indonesian label, e.g. "Kamera", "Kopi Susu", "Sepatu", "Teman"), "subject" (concise English description of the main foreground subject and pose/props, excluding background clutter), and "colors" (precise English description of the subject\'s actual original colors in the photo).',
-            },
-          ],
-        },
-        config: {
-          responseMimeType: 'application/json',
-        },
-      });
+Requirements for the JSON output:
+1. "title": A short 1-2 word Indonesian label for the main subject (e.g. "Kamera", "Kopi Susu", "Teman", "Sepatu", "Botol Minum").
+2. "svg": A complete, valid standalone <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">...</svg> string:
+   - Keep the background 100% transparent (DO NOT draw a full-canvas background <rect>).
+   - Center the subject comfortably inside x: 56..456, y: 48..464.
+   - Use bold, thick black felt-tip marker outlines: stroke="#181512" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" on all shapes.
+   - Use flat, solid felt-tip marker fill colors that accurately match the subject's real original colors in the photo (hair, skin tone, glasses, shirt, object body, buttons, props, etc.).
+   - Include recognizable details and personality (15 to 35 layered <path>, <ellipse>, <circle>, <rect> elements) with slight hand-drawn curve wobble so it looks genuinely sketched with markers by a cheerful 5-year-old.
+   - Do not include text, watermarks, gradients, blur filters, or drop shadows inside the SVG.`;
 
-      const rawText = (metaResp.text || '').replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(rawText);
-      if (parsed.title) detectedTitle = String(parsed.title).slice(0, 24);
-      if (parsed.subject) subjectSummary = String(parsed.subject);
-      if (parsed.colors) colorNotes = String(parsed.colors);
-    } catch {
-      // Continue with defaults if metadata step fails
-    }
-
-    // Step B: Redraw as a 5-year-old child's felt-tip marker illustration using gemini-3.1-flash-lite-image
-    const imgResp = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite-image',
+    const resp = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
       contents: {
         parts: [
           {
@@ -86,42 +83,59 @@ app.post('/api/stamp', async (req, res) => {
             },
           },
           {
-            text: `Create a completely newly drawn 2D illustration (NOT a photo filter) of ONLY ${subjectSummary} from this photo, drawn in the charming, playful style of a 5-year-old child using thick felt-tip markers on pure solid flat #FFFFFF white paper. Use bold, slightly wobbly #181512 black marker outlines and flat, solid felt-tip marker color fills that accurately match the original colors (${colorNotes}). Completely remove the room/background scenery so the subject floats centered with generous pure #FFFFFF white margin around all edges. No photorealism, no gradients, no drop shadows, no borders, no text.`,
+            text: prompt,
           },
         ],
       },
       config: {
-        imageConfig: {
-          aspectRatio: '1:1',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: {
+              type: Type.STRING,
+              description: 'Short 1-2 word Indonesian title for the foreground subject.',
+            },
+            svg: {
+              type: Type.STRING,
+              description:
+                'Complete valid standalone SVG (<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">...</svg>) of the 5-year-old child marker illustration.',
+            },
+          },
+          required: ['title', 'svg'],
         },
       },
     });
 
-    let rawGeneratedUrl: string | null = null;
-    for (const part of imgResp.candidates?.[0]?.content?.parts ?? []) {
-      if (part.inlineData?.data) {
-        const mime = part.inlineData.mimeType || 'image/png';
-        rawGeneratedUrl = `data:${mime};base64,${part.inlineData.data}`;
-        break;
-      }
-    }
+    const rawText = (resp.text || '').replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(rawText);
 
-    if (!rawGeneratedUrl) {
+    const detectedTitle =
+      typeof parsed?.title === 'string' && parsed.title.trim()
+        ? parsed.title.trim().slice(0, 24)
+        : "Koleksi '96";
+
+    const cleanSvg = typeof parsed?.svg === 'string' ? sanitizeMarkerSvg(parsed.svg) : null;
+    if (!cleanSvg) {
       return res.status(502).json({
         error:
-          'Gemini Image tidak mengembalikan hasil ilustrasi. Coba ambil foto ulang dengan objek lebih jelas.',
+          'Gemini belum berhasil membuat ilustrasi spidol dari foto ini. Coba ambil foto ulang dengan objek lebih jelas.',
       });
     }
+
+    const svgBase64 = Buffer.from(cleanSvg, 'utf-8').toString('base64');
+    const rawGeneratedUrl = `data:image/svg+xml;base64,${svgBase64}`;
 
     return res.json({
       title: detectedTitle,
       rawGeneratedUrl,
+      isVectorSvg: true,
     });
   } catch (err: unknown) {
     const errObj = err as { status?: number; message?: string } | undefined;
     const status = typeof errObj?.status === 'number' && errObj.status >= 400 ? errObj.status : 500;
     const message =
-      err instanceof Error ? err.message : 'Gagal memproses gambar dengan Gemini Image. Coba lagi ya!';
+      err instanceof Error ? err.message : 'Gagal memproses gambar dengan Gemini. Coba lagi ya!';
     return res.status(status).json({ error: message });
   }
 });

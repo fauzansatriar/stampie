@@ -219,6 +219,62 @@ function removeWhiteBackgroundFloodFill(imageSrc) {
   });
 }
 
+// Rasterize transparent SVG illustration at high resolution and tightly crop non-transparent bounds
+function rasterizeAndCropSvg(svgDataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const size = 680;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(img, 0, 0, size, size);
+
+      const { data } = ctx.getImageData(0, 0, size, size);
+      let minX = size;
+      let minY = size;
+      let maxX = 0;
+      let maxY = 0;
+      let found = false;
+
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (data[(y * size + x) * 4 + 3] > 20) {
+            found = true;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (!found) {
+        resolve(canvas.toDataURL('image/png'));
+        return;
+      }
+
+      const pad = 14;
+      minX = Math.max(0, minX - pad);
+      minY = Math.max(0, minY - pad);
+      maxX = Math.min(size - 1, maxX + pad);
+      maxY = Math.min(size - 1, maxY + pad);
+
+      const cw = maxX - minX + 1;
+      const ch = maxY - minY + 1;
+      const cropCanvas = document.createElement('canvas');
+      cropCanvas.width = cw;
+      cropCanvas.height = ch;
+      cropCanvas.getContext('2d').drawImage(canvas, minX, minY, cw, ch, 0, 0, cw, ch);
+      resolve(cropCanvas.toDataURL('image/png'));
+    };
+    img.onerror = reject;
+    img.src = svgDataUrl;
+  });
+}
+
 // Render final 720x880 true-transparent scalloped stamp PNG
 function renderScallopedStamp({ cutoutDataUrl, swatch, caption }) {
   return new Promise((resolve) => {
@@ -559,10 +615,12 @@ export default function App() {
       }
 
       if (!data?.rawGeneratedUrl) {
-        throw new Error(data?.error || 'Ilustrasi Gemini Image gagal dibuat. Coba lagi ya!');
+        throw new Error(data?.error || 'Ilustrasi Gemini gagal dibuat. Coba lagi ya!');
       }
 
-      isolatedCutout = await removeWhiteBackgroundFloodFill(data.rawGeneratedUrl);
+      isolatedCutout = data?.isVectorSvg
+        ? await rasterizeAndCropSvg(data.rawGeneratedUrl)
+        : await removeWhiteBackgroundFloodFill(data.rawGeneratedUrl);
 
       setCaption(detectedTitle);
       setCutoutUrl(isolatedCutout);
