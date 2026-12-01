@@ -18,11 +18,24 @@ const __dirname = path.dirname(__filename);
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 
-function createAiClient() {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY || '';
-  if (!apiKey) {
-    return null;
-  }
+const MARKER_EDIT_PROMPT =
+  'Transform ONLY the main foreground subject into a charming 2D hand-drawn felt-tip marker doodle illustration, thick bold black marker outlines, flat vibrant solid marker colors matching the original subject colors, simplified playful cartoon style, completely erase all background scenery and room leaving ONLY pure solid flat white #FFFFFF background around the subject, no shadows, no frame';
+
+function getHfToken(): string {
+  return (
+    process.env.HF_TOKEN ||
+    process.env.HUGGINGFACE_TOKEN ||
+    process.env.HF_API_KEY ||
+    ''
+  )
+    .trim()
+    .replace(/^["']|["']$/g, '');
+}
+
+function createGeminiClient() {
+  const raw = process.env.GEMINI_API_KEY || process.env.API_KEY || '';
+  const apiKey = raw.trim().replace(/^["']|["']$/g, '');
+  if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -33,6 +46,127 @@ function createAiClient() {
   });
 }
 
+function parseGradioSseOutput(sseText: string): { imageUrl?: string; errorMsg?: string } {
+  const lines = sseText.split(/\r?\n/);
+  let currentEvent = '';
+  for (const line of lines) {
+    if (line.startsWith('event:')) {
+      currentEvent = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      const payload = line.slice(5).trim();
+      if (currentEvent === 'error') {
+        if (!payload || payload === 'null') {
+          return { errorMsg: 'ZeroGPU quota or Space execution error' };
+        }
+        try {
+          const parsed = JSON.parse(payload);
+          return { errorMsg: parsed?.message || parsed?.error || payload || 'Gradio Space error' };
+        } catch {
+          return { errorMsg: payload || 'Gradio Space error' };
+        }
+      }
+      if (currentEvent === 'complete') {
+        try {
+          const parsed = JSON.parse(payload);
+          const first = Array.isArray(parsed) ? parsed[0] : parsed;
+          const url = first?.url || (first?.path ? first.path : undefined);
+          if (typeof url === 'string' && url.startsWith('http')) {
+            return { imageUrl: url };
+          }
+        } catch {
+          const match = payload.match(/"url":\s*"(https?:[^"]+)"/);
+          if (match?.[1]) return { imageUrl: match[1] };
+        }
+      }
+    }
+  }
+  return { errorMsg: 'Gradio Space did not return an image.' };
+}
+
+async function uploadToGradioSpace(
+  host: string,
+  imgBuffer: Buffer,
+  mimeType: string,
+  hfToken: string
+): Promise<string> {
+  const ext = mimeType.includes('png') ? 'png' : 'jpg';
+  const form = new FormData();
+  form.append('files', new Blob([imgBuffer], { type: mimeType }), `photo.${ext}`);
+
+  const headers: Record<string, string> = {};
+  if (hfToken) headers.Authorization = `Bearer ${hfToken}`;
+
+  const uploadRes = await fetch(`${host}/gradio_api/upload`, {
+    method: 'POST',
+    headers,
+    body: form,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!uploadRes.ok) {
+    throw new Error(`Upload failed (${uploadRes.status})`);
+  }
+  const uploaded = (await uploadRes.json()) as unknown;
+  if (!Array.isArray(uploaded) || typeof uploaded[0] !== 'string') {
+    throw new Error('Unexpected Gradio upload response');
+  }
+  return uploaded[0];
+}
+
+async function runGradioImageSpace(
+  host: string,
+  endpoint: string,
+  buildArgs: (uploadedPath: string) => unknown[],
+  imgBuffer: Buffer,
+  mimeType: string,
+  hfToken: string,
+  timeoutMs = 55000
+): Promise<string> {
+  const uploadedPath = await uploadToGradioSpace(host, imgBuffer, mimeType, hfToken);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (hfToken) headers.Authorization = `Bearer ${hfToken}`;
+
+  const callRes = await fetch(`${host}/gradio_api/call/${endpoint}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ data: buildArgs(uploadedPath) }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!callRes.ok) {
+    throw new Error(`Gradio call failed (${callRes.status})`);
+  }
+  const callJson = (await callRes.json()) as { event_id?: string };
+  if (!callJson?.event_id) {
+    throw new Error('Missing Gradio event_id');
+  }
+
+  const sseHeaders: Record<string, string> = {};
+  if (hfToken) sseHeaders.Authorization = `Bearer ${hfToken}`;
+
+  const sseRes = await fetch(`${host}/gradio_api/call/${endpoint}/${callJson.event_id}`, {
+    headers: sseHeaders,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!sseRes.ok) {
+    throw new Error(`Gradio stream failed (${sseRes.status})`);
+  }
+  const sseText = await sseRes.text();
+  const parsed = parseGradioSseOutput(sseText);
+  if (!parsed.imageUrl) {
+    throw new Error(parsed.errorMsg || 'Open-source Space returned no image');
+  }
+
+  const imgRes = await fetch(parsed.imageUrl, {
+    headers: sseHeaders,
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!imgRes.ok) {
+    throw new Error(`Failed to download generated image (${imgRes.status})`);
+  }
+  const outBuf = Buffer.from(await imgRes.arrayBuffer());
+  const outMime = imgRes.headers.get('content-type') || 'image/webp';
+  return `data:${outMime};base64,${outBuf.toString('base64')}`;
+}
+
 app.post('/api/stamp', async (req, res) => {
   try {
     const { base64Data, mimeType = 'image/jpeg' } = req.body || {};
@@ -40,118 +174,154 @@ app.post('/api/stamp', async (req, res) => {
       return res.status(400).json({ error: 'Data gambar tidak valid.' });
     }
 
-    const ai = createAiClient();
-    if (!ai) {
-      return res.status(400).json({
-        error:
-          'API Key Gemini belum terpasang. Pilih API key Anda pada dialog API Key atau atur GEMINI_API_KEY di Settings > Secrets.',
-      });
+    const imgBuffer = Buffer.from(base64Data, 'base64');
+    if (imgBuffer.length === 0) {
+      return res.status(400).json({ error: 'Data gambar kosong.' });
     }
 
+    const hfToken = getHfToken();
     let detectedTitle = "Koleksi '96";
-    let subjectSummary = 'the main foreground subject';
-    let colorNotes = 'authentic original colors from the photo';
+    let rawGeneratedUrl: string | null = null;
+    let modelUsed = 'flux-1-kontext-dev';
+    const openSourceErrors: string[] = [];
 
-    // Step A: Identify foreground subject, Indonesian title, and original colors
+    // 1. Primary: FLUX.1-Kontext-Dev (Open-weights Image-to-Image on Hugging Face ZeroGPU)
     try {
-      const metaResp = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: base64Data,
-              },
-            },
-            {
-              text: 'Identify ONLY the main foreground subject (person, pet, or object) in this photo. Return ONLY JSON with keys: "title" (short 1-2 word Indonesian name, e.g. "Kamera", "Kopi Susu", "Teman"), "subject" (concise English description of the subject and pose/props, excluding background clutter), and "colors" (precise English description of the subject\'s actual original colors).',
-            },
-          ],
-        },
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              subject: { type: Type.STRING },
-              colors: { type: Type.STRING },
-            },
-            required: ['title', 'subject', 'colors'],
-          },
-        },
-      });
-
-      const rawText = (metaResp.text || '').replace(/```json|```/gi, '').trim();
-      const parsed = JSON.parse(rawText);
-      if (parsed.title) detectedTitle = String(parsed.title).trim().slice(0, 24);
-      if (parsed.subject) subjectSummary = String(parsed.subject);
-      if (parsed.colors) colorNotes = String(parsed.colors);
-    } catch {
-      // Continue with defaults if metadata step fails
+      rawGeneratedUrl = await runGradioImageSpace(
+        'https://black-forest-labs-flux-1-kontext-dev.hf.space',
+        'infer',
+        (uploadedPath) => [
+          { path: uploadedPath, meta: { _type: 'gradio.FileData' } },
+          MARKER_EDIT_PROMPT,
+          0,
+          true,
+          4.0,
+          18,
+        ],
+        imgBuffer,
+        mimeType,
+        hfToken,
+        50000
+      );
+    } catch (err) {
+      openSourceErrors.push(err instanceof Error ? err.message : 'FLUX.1-Kontext-Dev gagal');
     }
 
-    // Step B: Redraw with Gemini Image (gemini-3.1-flash-lite-image)
-    const imgResp = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite-image',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType,
-              data: base64Data,
+    // 2. Fallback: Qwen-Image-Edit (Apache 2.0 Open-Source Image-to-Image)
+    if (!rawGeneratedUrl) {
+      try {
+        modelUsed = 'qwen-image-edit';
+        rawGeneratedUrl = await runGradioImageSpace(
+          'https://qwen-qwen-image-edit.hf.space',
+          'infer',
+          (uploadedPath) => [
+            { path: uploadedPath, meta: { _type: 'gradio.FileData' } },
+            MARKER_EDIT_PROMPT,
+            0,
+            true,
+            4.0,
+            20,
+            true,
+          ],
+          imgBuffer,
+          mimeType,
+          hfToken,
+          55000
+        );
+      } catch (err) {
+        openSourceErrors.push(err instanceof Error ? err.message : 'Qwen-Image-Edit gagal');
+      }
+    }
+
+    // 3. Optional Gemini title/image fallback ONLY if GEMINI_API_KEY is configured
+    const ai = createGeminiClient();
+    if (ai) {
+      let subjectSummary = 'the main foreground subject';
+      let colorNotes = 'authentic original colors from the photo';
+      try {
+        const metaResp = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: {
+            parts: [
+              { inlineData: { mimeType, data: base64Data } },
+              {
+                text: 'Identify ONLY the main foreground subject in this photo. Return JSON with keys: "title" (1-2 Indonesian words), "subject" (English description), "colors" (English color description).',
+              },
+            ],
+          },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                subject: { type: Type.STRING },
+                colors: { type: Type.STRING },
+              },
+              required: ['title', 'subject', 'colors'],
             },
           },
-          {
-            text: `Create a brand-new 2D illustration (NOT a photo filter) of ONLY ${subjectSummary} from this photo, drawn in the charming, playful style of a 5-year-old child using thick felt-tip markers on pure solid flat #FFFFFF white paper. Use bold, slightly wobbly #181512 black marker outlines and flat, solid felt-tip marker color fills that accurately match the exact original colors (${colorNotes}). Completely remove all background scenery/room/desk so ONLY the centered subject floats with generous pure #FFFFFF white margin on all four sides. No photorealism, no gradients, no drop shadows, no borders, no text.`,
-          },
-        ],
-      },
-      config: {
-        imageConfig: {
-          aspectRatio: '1:1',
-        },
-      },
-    });
+        });
+        const parsed = JSON.parse((metaResp.text || '').replace(/```json|```/gi, '').trim());
+        if (parsed.title) detectedTitle = String(parsed.title).trim().slice(0, 24);
+        if (parsed.subject) subjectSummary = String(parsed.subject);
+        if (parsed.colors) colorNotes = String(parsed.colors);
+      } catch {
+        // Ignore title helper errors
+      }
 
-    let rawGeneratedUrl: string | null = null;
-    for (const part of imgResp.candidates?.[0]?.content?.parts ?? []) {
-      if (part.inlineData?.data) {
-        const mime = part.inlineData.mimeType || 'image/png';
-        rawGeneratedUrl = `data:${mime};base64,${part.inlineData.data}`;
-        break;
+      if (!rawGeneratedUrl) {
+        try {
+          modelUsed = 'gemini-3.1-flash-lite-image';
+          const imgResp = await ai.models.generateContent({
+            model: 'gemini-3.1-flash-lite-image',
+            contents: {
+              parts: [
+                { inlineData: { mimeType, data: base64Data } },
+                {
+                  text: `Create a brand-new 2D illustration of ONLY ${subjectSummary} drawn with thick black felt-tip marker outlines and flat solid marker colors (${colorNotes}) on pure solid #FFFFFF white background.`,
+                },
+              ],
+            },
+            config: { imageConfig: { aspectRatio: '1:1' } },
+          });
+          for (const part of imgResp.candidates?.[0]?.content?.parts ?? []) {
+            if (part.inlineData?.data) {
+              const mime = part.inlineData.mimeType || 'image/png';
+              rawGeneratedUrl = `data:${mime};base64,${part.inlineData.data}`;
+              break;
+            }
+          }
+        } catch (err) {
+          openSourceErrors.push(err instanceof Error ? err.message : 'Gemini fallback failed');
+        }
       }
     }
 
     if (!rawGeneratedUrl) {
+      const detail = openSourceErrors.join(' | ');
+      const quotaHit = /quota|exceeded|limit|ZeroGPU/i.test(detail);
       return res.status(422).json({
-        error:
-          'Gemini Image belum mengembalikan gambar ilustrasi. Coba ambil foto ulang dengan objek lebih jelas.',
+        error: quotaHit && !hfToken
+          ? 'Kuota gratis anonim ZeroGPU untuk model open-source (FLUX.1-Kontext / Qwen-Image-Edit) sedang penuh. Tambahkan token gratis dari huggingface.co/settings/tokens sebagai secret HF_TOKEN di Settings > Secrets untuk membuka kuota akun gratis Anda.'
+          : quotaHit
+            ? 'Kuota ZeroGPU pada HF_TOKEN Anda sementara habis atau antrean penuh. Coba lagi sebentar ya!'
+            : 'Model open-source belum berhasil menghasilkan ilustrasi. Coba lagi sebentar ya!',
       });
     }
 
     return res.json({
       title: detectedTitle,
       rawGeneratedUrl,
+      modelUsed,
     });
   } catch (err: unknown) {
-    const errObj = err as { status?: number; message?: string } | undefined;
-    const rawStatus = typeof errObj?.status === 'number' && errObj.status >= 400 ? errObj.status : 500;
-    const status = rawStatus === 502 || rawStatus === 503 || rawStatus === 504 ? 500 : rawStatus;
     const rawMessage = err instanceof Error ? err.message : '';
-
-    let message = rawMessage || 'Gagal memproses gambar dengan Gemini Image. Coba lagi ya!';
-    if (status === 400 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawMessage)) {
-      message =
-        'API key Gemini tidak valid atau belum memiliki izin untuk Gemini Image. Periksa API key Anda di Settings > Secrets.';
-    } else if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(rawMessage)) {
-      message =
-        'Kuota Gemini Image habis (429). Pastikan Anda memilih API key berbayar yang aktif di Settings > Secrets.';
-    }
-
-    return res.status(status).json({ error: message });
+    console.error('[stamp] Server error:', rawMessage);
+    return res.status(500).json({
+      error: rawMessage || 'Gagal memproses gambar. Coba lagi ya!',
+    });
   }
 });
 

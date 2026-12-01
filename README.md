@@ -22,8 +22,8 @@
 
 1. **Buka Kamera atau Pilih Foto dari Galeri**  
    Saat pertama kali dibuka, `stampie!` menampilkan *viewfinder* kamera dengan bingkai panduan perangko. Arahkan kamera ke objek (atau orang) lalu tekan tombol **shutter merah** (dengan sensasi getar haptik), atau tekan tombol **galeri** di kiri bawah untuk mengunggah foto yang sudah ada.
-2. **Proses Ilustrasi Spidol oleh Gemini Image**  
-   Foto dikirim ke backend `/api/stamp`. `gemini-4-hydrogen` mengenali objek utama, warna asli, serta label singkat bahasa Indonesia, lalu **`gemini-3.1-flash-lite-image`** menggambar ulang objek tersebut menjadi ilustrasi spidol tangan bergaya anak 5 tahun di atas latar putih murni `#FFFFFF`.
+2. **Proses Ilustrasi Spidol oleh Model Open-Source (dengan Opsional Gemini)**  
+   Foto dikirim ke backend `/api/stamp`, lalu **`FLUX.1-Kontext-Dev`** (dan cadangan **`Qwen-Image-Edit`**) menggambar ulang objek utama foto menjadi ilustrasi spidol tangan dengan latar putih murni `#FFFFFF`. Jika `GEMINI_API_KEY` dikonfigurasi, aplikasi juga dapat memanfaatkan **`gemini-4-hydrogen`** dan **`gemini-3.1-flash-lite-image`**.
 3. **Penghapusan Latar Otomatis (`alpha = 0`)**  
    Canvas client-side menjalankan *BFS flood-fill* dari seluruh tepi untuk menghapus latar putih menjadi transparan sejati (`alpha = 0`), memotong batas objek secara presisi, dan menyusunnya ke dalam bingkai perangko bergerigi lengkap dengan cap pos `POS KILAT stampie! '96`.
 4. **Gosok Kertas Kraft untuk Membuka (`Rub-to-Reveal`)**  
@@ -39,9 +39,9 @@
 
 | Lapisan | Teknologi & Peran |
 | :--- | :--- |
-| **AI & Multimodal** | **Google Gemini API** via [`@google/genai`](https://www.npmjs.com/package/@google/genai) (`gemini-4-hydrogen` untuk deteksi objek & warna asli, `gemini-3.1-flash-lite-image` untuk generasi ilustrasi spidol) |
+| **AI & Multimodal** | Open-Source **FLUX.1-Kontext-Dev** & **Qwen-Image-Edit** (via Hugging Face Spaces ZeroGPU), serta dukungan opsional **Google Gemini API** (`@google/genai`: `gemini-4-hydrogen`, `gemini-3.1-flash-lite-image`) |
 | **Frontend** | **React 19**, **Vite 6**, Custom Hand-Drawn Marker CSS |
-| **Backend Proxy** | **Node.js 22**, **Express 5**, **tsx** (`/api/stamp` server-side Gemini proxy) |
+| **Backend Proxy** | **Node.js 22**, **Express 5**, **tsx** (`/api/stamp` server-side AI proxy) |
 | **Grafis & Efek** | **HTML5 Canvas 2D** (BFS flood-fill transparansi `alpha = 0`, generator bingkai perangko bergerigi 720×880, kanvas gosok kertas kraft) |
 | **Sensor & Penyimpanan** | **MediaDevices `getUserMedia`**, **Web Vibration API** (haptic feedback), **`localStorage`** |
 
@@ -63,8 +63,9 @@ Aplikasi ini ditenagai oleh **Google Gemini** melalui endpoint server-side `/api
    npm install
    ```
 2. **Siapkan environment variable**  
-   Salin `.env.example` menjadi `.env` (atau pilih/atur API key Anda di **Settings > Secrets** pada Google AI Studio) dan isi `GEMINI_API_KEY` dengan API key Gemini Anda yang mendukung `gemini-3.1-flash-lite-image`:
+   Salin `.env.example` menjadi `.env` (atau atur di **Settings > Secrets** pada Google AI Studio). Untuk kuota gratis akun pribadi pada model open-source Hugging Face ZeroGPU, isi `HF_TOKEN` gratis dari `huggingface.co/settings/tokens` (atau isi `GEMINI_API_KEY` jika memakai Gemini Image):
    ```env
+   HF_TOKEN=your_free_huggingface_token_here
    GEMINI_API_KEY=your_gemini_api_key_here
    ```
 3. **Jalankan server pengembangan (port `3000`)**

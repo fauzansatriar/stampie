@@ -570,7 +570,7 @@ export default function App() {
       }
 
       if (!data?.rawGeneratedUrl) {
-        throw new Error(data?.error || 'Ilustrasi Gemini Image tidak tersedia. Coba lagi ya!');
+        throw new Error(data?.error || 'Ilustrasi AI tidak tersedia. Coba lagi ya!');
       }
 
       isolatedCutout = await removeWhiteBackgroundFloodFill(data.rawGeneratedUrl);
