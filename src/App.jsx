@@ -20,6 +20,27 @@ const COLLAGE_TRANSFORMS = [
 
 const STORAGE_KEY = 'stampie_archive_v1';
 
+const HAPTICS = {
+  shutter: [18, 22, 12],
+  tap: 10,
+  scratchStart: 10,
+  scratchTear: 8,
+  stampReveal: [15, 25, 22],
+  stampTouch: 10,
+  stampSave: [14, 20, 20],
+  stampDelete: [20, 30, 15],
+};
+
+function triggerHaptic(pattern = HAPTICS.tap) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore unsupported or blocked vibration calls
+  }
+}
+
 // Single black 5-year-old childlike marker logo SVG
 function BrandLogo({ animated = false, className = 'brand-logo-svg' }) {
   return (
@@ -195,86 +216,6 @@ function removeWhiteBackgroundFloodFill(imageSrc) {
     };
     img.onerror = reject;
     img.src = imageSrc;
-  });
-}
-
-// Color-preserving on-device 5-year-old marker renderer fallback (when offline/no key)
-function fallbackMarkerVectorize(photoDataUrl) {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const size = 420;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d');
-
-      const scale = Math.min(size / img.width, size / img.height);
-      const dw = Math.round(img.width * scale);
-      const dh = Math.round(img.height * scale);
-      const dx = Math.floor((size - dw) / 2);
-      const dy = Math.floor((size - dh) / 2);
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, size, size);
-      ctx.drawImage(img, dx, dy, dw, dh);
-
-      const imgData = ctx.getImageData(0, 0, size, size);
-      const d = imgData.data;
-
-      // Sample corner background color to isolate central foreground object
-      const bgR = (d[0] + d[(size - 1) * 4]) / 2;
-      const bgG = (d[1] + d[(size - 1) * 4 + 1]) / 2;
-      const bgB = (d[2] + d[(size - 1) * 4 + 2]) / 2;
-
-      const mask = new Uint8Array(size * size);
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          const i = (y * size + x) * 4;
-          const distCenter = Math.hypot((x - size / 2) / (size * 0.42), (y - size / 2) / (size * 0.42));
-          const colorDiff = Math.hypot(d[i] - bgR, d[i + 1] - bgG, d[i + 2] - bgB);
-          if (distCenter < 1.05 && (colorDiff > 42 || distCenter < 0.58)) {
-            mask[y * size + x] = 1;
-            // Posterize to flat felt-tip marker colors preserving original hues
-            d[i] = Math.min(255, Math.round(d[i] / 48) * 48 + 16);
-            d[i + 1] = Math.min(255, Math.round(d[i + 1] / 48) * 48 + 16);
-            d[i + 2] = Math.min(255, Math.round(d[i + 2] / 48) * 48 + 16);
-            d[i + 3] = 255;
-          } else {
-            d[i + 3] = 0;
-          }
-        }
-      }
-
-      // Draw thick #181512 hand-marker outline around mask edges
-      for (let y = 3; y < size - 3; y++) {
-        for (let x = 3; x < size - 3; x++) {
-          const p = y * size + x;
-          if (mask[p]) {
-            const isEdge =
-              !mask[p - 2] ||
-              !mask[p + 2] ||
-              !mask[p - size * 2] ||
-              !mask[p + size * 2];
-            if (isEdge) {
-              for (let oy = -2; oy <= 2; oy++) {
-                for (let ox = -2; ox <= 2; ox++) {
-                  const idx = ((y + oy) * size + (x + ox)) * 4;
-                  d[idx] = 24;
-                  d[idx + 1] = 21;
-                  d[idx + 2] = 18;
-                  d[idx + 3] = 255;
-                }
-              }
-            }
-          }
-        }
-      }
-
-      ctx.putImageData(imgData, 0, 0);
-      resolve(canvas.toDataURL('image/png'));
-    };
-    img.src = photoDataUrl;
   });
 }
 
@@ -493,6 +434,7 @@ export default function App() {
   const scratchCardRef = useRef(null);
   const isScratchingRef = useRef(false);
   const scratchCountRef = useRef(0);
+  const lastScratchHapticRef = useRef(0);
 
   // 1. Splash screen auto-dismiss (logo-only marker stroke draw)
   useEffect(() => {
@@ -616,14 +558,11 @@ export default function App() {
         detectedTitle = data.title;
       }
 
-      if (data?.rawGeneratedUrl) {
-        isolatedCutout = await removeWhiteBackgroundFloodFill(data.rawGeneratedUrl);
+      if (!data?.rawGeneratedUrl) {
+        throw new Error(data?.error || 'Ilustrasi Gemini Image gagal dibuat. Coba lagi ya!');
       }
 
-      // Fallback to color-preserving on-device marker renderer if offline or no image part returned
-      if (!isolatedCutout) {
-        isolatedCutout = await fallbackMarkerVectorize(photoDataUrl);
-      }
+      isolatedCutout = await removeWhiteBackgroundFloodFill(data.rawGeneratedUrl);
 
       setCaption(detectedTitle);
       setCutoutUrl(isolatedCutout);
@@ -657,6 +596,7 @@ export default function App() {
 
   // 5. Capture from Live Video or Trigger Native Camera
   const handleShutterClick = () => {
+    triggerHaptic(HAPTICS.shutter);
     const video = videoRef.current;
     if (isLiveCamera && video && video.videoWidth > 0) {
       const canvas = document.createElement('canvas');
@@ -752,13 +692,23 @@ export default function App() {
     scratchCountRef.current += 1;
     if (scratchCountRef.current % 4 === 0) {
       spawnPaperScrap(touch.clientX, touch.clientY);
+      const now = Date.now();
+      if (now - lastScratchHapticRef.current >= 45) {
+        lastScratchHapticRef.current = now;
+        triggerHaptic(HAPTICS.scratchTear);
+      }
     }
     if (scratchCountRef.current > 24) {
+      triggerHaptic(HAPTICS.stampReveal);
       setScratched(true);
     }
   };
 
   // 7. 3D Finger-Tilt Physics
+  const handleTiltStart = () => {
+    triggerHaptic(HAPTICS.stampTouch);
+  };
+
   const handleTiltMove = (e) => {
     const el = e.currentTarget;
     const pt = e.touches ? e.touches[0] : e;
@@ -779,6 +729,7 @@ export default function App() {
 
   // 8. Download & Archive Actions
   const downloadPng = (dataUrl, name = 'stampie') => {
+    triggerHaptic(HAPTICS.tap);
     const a = document.createElement('a');
     a.href = dataUrl;
     a.download = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'stampie'}.png`;
@@ -789,6 +740,7 @@ export default function App() {
 
   const handleSaveToArchive = () => {
     if (!stampUrl) return;
+    triggerHaptic(HAPTICS.stampSave);
     const entry = {
       id: Date.now().toString(),
       stampUrl,
@@ -799,6 +751,7 @@ export default function App() {
   };
 
   const handleDeleteArchiveItem = (id) => {
+    triggerHaptic(HAPTICS.stampDelete);
     persistArchive(archive.filter((item) => item.id !== id));
     setInspectedStamp(null);
   };
@@ -904,7 +857,10 @@ export default function App() {
               <button
                 type="button"
                 className="wobble-pill fallback-camera-trigger"
-                onClick={() => nativeCamInputRef.current && nativeCamInputRef.current.click()}
+                onClick={() => {
+                  triggerHaptic(HAPTICS.shutter);
+                  if (nativeCamInputRef.current) nativeCamInputRef.current.click();
+                }}
               >
                 Buka Kamera
               </button>
@@ -916,7 +872,10 @@ export default function App() {
             <button
               type="button"
               className="wobble-circle side-cam-btn"
-              onClick={() => galleryInputRef.current && galleryInputRef.current.click()}
+              onClick={() => {
+                triggerHaptic(HAPTICS.tap);
+                if (galleryInputRef.current) galleryInputRef.current.click();
+              }}
               aria-label="Pilih dari galeri"
             >
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
@@ -954,9 +913,10 @@ export default function App() {
             <button
               type="button"
               className="wobble-circle side-cam-btn"
-              onClick={() =>
-                setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'))
-              }
+              onClick={() => {
+                triggerHaptic(HAPTICS.tap);
+                setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
+              }}
               aria-label="Balik kamera"
             >
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
@@ -1072,6 +1032,12 @@ export default function App() {
           <div className="stamp-stage-wrapper" ref={scratchCardRef}>
             <div
               className="stamp-3d-card"
+              onMouseDown={() => {
+                if (scratched) handleTiltStart();
+              }}
+              onTouchStart={() => {
+                if (scratched) handleTiltStart();
+              }}
               onMouseMove={handleTiltMove}
               onMouseLeave={handleTiltEnd}
               onTouchMove={handleTiltMove}
@@ -1089,6 +1055,7 @@ export default function App() {
                     className="scratch-canvas"
                     onMouseDown={() => {
                       isScratchingRef.current = true;
+                      triggerHaptic(HAPTICS.scratchStart);
                     }}
                     onMouseUp={() => {
                       isScratchingRef.current = false;
@@ -1096,6 +1063,7 @@ export default function App() {
                     onMouseMove={handleScratchMove}
                     onTouchStart={() => {
                       isScratchingRef.current = true;
+                      triggerHaptic(HAPTICS.scratchStart);
                     }}
                     onTouchEnd={() => {
                       isScratchingRef.current = false;
@@ -1105,7 +1073,10 @@ export default function App() {
                   <button
                     type="button"
                     className="skip-scratch-btn"
-                    onClick={() => setScratched(true)}
+                    onClick={() => {
+                      triggerHaptic(HAPTICS.stampReveal);
+                      setScratched(true);
+                    }}
                   >
                     Lewati
                   </button>
@@ -1122,7 +1093,10 @@ export default function App() {
                   key={sw.id}
                   type="button"
                   aria-label={sw.name}
-                  onClick={() => setSelectedSwatch(sw)}
+                  onClick={() => {
+                    triggerHaptic(HAPTICS.tap);
+                    setSelectedSwatch(sw);
+                  }}
                   className={`swatch-dot ${selectedSwatch.id === sw.id ? 'active' : ''}`}
                   style={{ backgroundColor: sw.inner }}
                 />
@@ -1193,7 +1167,10 @@ export default function App() {
                   style={{
                     transform: COLLAGE_TRANSFORMS[idx % COLLAGE_TRANSFORMS.length],
                   }}
-                  onClick={() => setInspectedStamp(item)}
+                  onClick={() => {
+                    triggerHaptic(HAPTICS.tap);
+                    setInspectedStamp(item);
+                  }}
                 >
                   <img
                     src={item.stampUrl}
@@ -1222,6 +1199,8 @@ export default function App() {
           <div
             className="stamp-3d-card"
             onClick={(e) => e.stopPropagation()}
+            onMouseDown={handleTiltStart}
+            onTouchStart={handleTiltStart}
             onMouseMove={handleTiltMove}
             onMouseLeave={handleTiltEnd}
             onTouchMove={handleTiltMove}

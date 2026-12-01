@@ -33,21 +33,52 @@ app.post('/api/stamp', async (req, res) => {
 
     const ai = createAiClient();
     if (!ai) {
-      return res.json({
-        hasApiKey: false,
-        title: "Koleksi '96",
-        rawGeneratedUrl: null,
+      return res.status(503).json({
+        error:
+          'GEMINI_API_KEY belum terpasang. Pilih atau pasang API key Gemini berbayar di Settings > Secrets untuk menggunakan Gemini Image.',
       });
     }
 
     let detectedTitle = "Koleksi '96";
+    let subjectSummary = 'the main foreground subject';
     let colorNotes = 'authentic original colors from the photo';
 
-    // Step A: Identify object & exact original colors
+    // Step A: Identify object, short Indonesian title, and exact original colors using gemini-4-hydrogen
     try {
       const metaResp = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: [
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: base64Data,
+              },
+            },
+            {
+              text: 'Identify ONLY the main foreground subject (person or object) in this photo. Return ONLY valid JSON with three keys: "title" (short 1-2 word Indonesian label, e.g. "Kamera", "Kopi Susu", "Sepatu", "Teman"), "subject" (concise English description of the main foreground subject and pose/props, excluding background clutter), and "colors" (precise English description of the subject\'s actual original colors in the photo).',
+            },
+          ],
+        },
+        config: {
+          responseMimeType: 'application/json',
+        },
+      });
+
+      const rawText = (metaResp.text || '').replace(/```json|```/g, '').trim();
+      const parsed = JSON.parse(rawText);
+      if (parsed.title) detectedTitle = String(parsed.title).slice(0, 24);
+      if (parsed.subject) subjectSummary = String(parsed.subject);
+      if (parsed.colors) colorNotes = String(parsed.colors);
+    } catch {
+      // Continue with defaults if metadata step fails
+    }
+
+    // Step B: Redraw as a 5-year-old child's felt-tip marker illustration using gemini-3.1-flash-lite-image
+    const imgResp = await ai.models.generateContent({
+      model: 'gemini-3.1-flash-lite-image',
+      contents: {
+        parts: [
           {
             inlineData: {
               mimeType,
@@ -55,50 +86,43 @@ app.post('/api/stamp', async (req, res) => {
             },
           },
           {
-            text: 'Identify the main foreground object in this photo. Return ONLY valid JSON with two keys: "title" (short 1-2 word Indonesian name, e.g. "Kamera", "Kopi Susu", "Sepatu") and "colors" (precise English description of the object\'s actual original colors in the photo).',
+            text: `Create a completely newly drawn 2D illustration (NOT a photo filter) of ONLY ${subjectSummary} from this photo, drawn in the charming, playful style of a 5-year-old child using thick felt-tip markers on pure solid flat #FFFFFF white paper. Use bold, slightly wobbly #181512 black marker outlines and flat, solid felt-tip marker color fills that accurately match the original colors (${colorNotes}). Completely remove the room/background scenery so the subject floats centered with generous pure #FFFFFF white margin around all edges. No photorealism, no gradients, no drop shadows, no borders, no text.`,
           },
         ],
-      });
-
-      const rawText = (metaResp.text || '').replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(rawText);
-      if (parsed.title) detectedTitle = parsed.title;
-      if (parsed.colors) colorNotes = parsed.colors;
-    } catch {
-      // Continue with defaults if metadata step fails
-    }
-
-    // Step B: Generate 5-year-old child marker illustration on pure #FFFFFF preserving original colors
-    const imgResp = await ai.models.generateContent({
-      model: 'gemini-2.5-flash-image',
-      contents: [
-        {
-          inlineData: {
-            mimeType,
-            data: base64Data,
-          },
+      },
+      config: {
+        imageConfig: {
+          aspectRatio: '1:1',
         },
-        {
-          text: `Redraw ONLY the main foreground object from this photo as a charming 5-year-old child's hand-drawn felt-tip marker illustration on a pure solid flat #FFFFFF white background. Use thick slightly wobbly #181512 black marker outlines and flat solid marker color fills matching the exact original colors of the object (${colorNotes}). No shading, no gradients, no background scenery, no drop shadows, no text, centered isolated object with generous pure #FFFFFF white margin around it.`,
-        },
-      ],
+      },
     });
 
-    const parts = imgResp?.candidates?.[0]?.content?.parts || [];
-    const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
-    const rawGeneratedUrl = imgPart
-      ? `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`
-      : null;
+    let rawGeneratedUrl: string | null = null;
+    for (const part of imgResp.candidates?.[0]?.content?.parts ?? []) {
+      if (part.inlineData?.data) {
+        const mime = part.inlineData.mimeType || 'image/png';
+        rawGeneratedUrl = `data:${mime};base64,${part.inlineData.data}`;
+        break;
+      }
+    }
+
+    if (!rawGeneratedUrl) {
+      return res.status(502).json({
+        error:
+          'Gemini Image tidak mengembalikan hasil ilustrasi. Coba ambil foto ulang dengan objek lebih jelas.',
+      });
+    }
 
     return res.json({
-      hasApiKey: true,
       title: detectedTitle,
       rawGeneratedUrl,
     });
   } catch (err: unknown) {
+    const errObj = err as { status?: number; message?: string } | undefined;
+    const status = typeof errObj?.status === 'number' && errObj.status >= 400 ? errObj.status : 500;
     const message =
-      err instanceof Error ? err.message : 'Gagal memproses gambar. Coba lagi ya!';
-    return res.status(500).json({ error: message });
+      err instanceof Error ? err.message : 'Gagal memproses gambar dengan Gemini Image. Coba lagi ya!';
+    return res.status(status).json({ error: message });
   }
 });
 
