@@ -69,9 +69,9 @@ app.post('/api/stamp', async (req, res) => {
 
     const ai = createAiClient();
     if (!ai) {
-      return res.status(503).json({
+      return res.status(400).json({
         error:
-          'GEMINI_API_KEY belum terpasang. Pastikan API key Gemini gratis sudah aktif di Settings > Secrets.',
+          'GEMINI_API_KEY belum terpasang. Tambahkan GEMINI_API_KEY gratis Anda di Settings > Secrets lalu muat ulang aplikasi.',
       });
     }
 
@@ -142,7 +142,7 @@ Requirements for the JSON output:
 
     const cleanSvg = rawSvg ? sanitizeMarkerSvg(rawSvg) : null;
     if (!cleanSvg) {
-      return res.status(502).json({
+      return res.status(422).json({
         error:
           'Gemini belum berhasil membuat ilustrasi spidol dari foto ini. Coba ambil foto ulang dengan objek lebih jelas.',
       });
@@ -158,7 +158,8 @@ Requirements for the JSON output:
     });
   } catch (err: unknown) {
     const errObj = err as { status?: number; message?: string } | undefined;
-    const status = typeof errObj?.status === 'number' && errObj.status >= 400 ? errObj.status : 500;
+    const rawStatus = typeof errObj?.status === 'number' && errObj.status >= 400 ? errObj.status : 500;
+    const status = rawStatus === 502 || rawStatus === 503 || rawStatus === 504 ? 500 : rawStatus;
     const rawMessage = err instanceof Error ? err.message : '';
 
     let message = rawMessage || 'Gagal memproses gambar dengan Gemini. Coba lagi ya!';
